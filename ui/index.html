@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ACP Router</title>
+<style>
+  :root {
+    --bg: #0b0d10;
+    --panel: #12151b;
+    --border: #1f2530;
+    --text: #e6ebf2;
+    --muted: #8a94a6;
+    --accent: #5e81f4;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --err: #f87171;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 22px; border-bottom: 1px solid var(--border); background: var(--panel);
+  }
+  header h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: .2px; }
+  header .meta { color: var(--muted); font-family: var(--mono); font-size: 12px; display: flex; gap: 14px; align-items: center; }
+  main { max-width: 1180px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px;
+  }
+  .card h2 {
+    margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .7px; color: var(--muted);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.err { background: var(--err); }
+  .dot.off { background: #4b5563; }
+  .val { font-family: var(--mono); font-size: 13px; word-break: break-all; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button, select, input[type=text] {
+    background: #181c24; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 10px; font-size: 12px;
+  }
+  button { cursor: pointer; font-weight: 500; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger:hover { border-color: var(--err); color: var(--err); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; }
+  td.mono { font-family: var(--mono); font-size: 11px; }
+  .badge {
+    display: inline-block; padding: 1px 6px; border-radius: 4px; font-family: var(--mono); font-size: 11px;
+    background: #1c222d; color: var(--text);
+  }
+  .badge.ok { color: var(--ok); }
+  .badge.warn { color: var(--warn); }
+  .badge.error, .badge.err { color: var(--err); }
+  .roles-grid { display: grid; grid-template-columns: 120px 1fr 110px 1fr 110px; gap: 8px; align-items: center; }
+  @media (max-width: 780px) { .roles-grid { grid-template-columns: 1fr; } }
+  .toast {
+    position: fixed; bottom: 18px; right: 18px; background: #1e2430; border: 1px solid var(--accent);
+    padding: 8px 14px; border-radius: 6px; font-size: 12px; display: none;
+  }
+  .scroll { max-height: 300px; overflow-y: auto; }
+  .tabs { display: flex; gap: 6px; }
+  .tabs button.active { background: #222836; border-color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>ACP Router</h1>
+  <div class="meta">
+    <span id="ver">-</span>
+    <span id="running">0 running</span>
+    <button onclick="prewarm()">Prewarm daemons</button>
+    <button onclick="refresh()">Refresh</button>
+  </div>
+</header>
+<main>
+  <div class="grid" id="backends"></div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>rabbit-agent <button onclick="restartAgent()">Restart</button></h2>
+      <div id="agent" class="val">-</div>
+      <div id="wd" class="muted" style="margin-top:6px"></div>
+    </div>
+    <div class="card">
+      <h2>OS3 Endpoint &amp; API Key</h2>
+      <div class="val" id="endpoint">-</div>
+      <div class="row" style="margin-top:8px">
+        <input type="text" id="apikey" readonly style="flex:1;font-family:var(--mono)">
+        <button onclick="copyKey()">Copy</button>
+        <button class="danger" onclick="rotateKey()">Rotate</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Usage (24h)</h2>
+      <div id="usage" class="val">-</div>
+      <div id="usage-detail" class="muted" style="margin-top:6px"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Role Routing <span class="row"><label class="muted"><input type="checkbox" id="role_routing"> Enabled</label><label class="muted"><input type="checkbox" id="stream_chat"> Stream</label><button class="primary" onclick="saveRoles()">Save</button></span></h2>
+    <div class="roles-grid">
+      <div class="muted">Role</div>
+      <div class="muted">Model</div>
+      <div class="muted">Effort</div>
+      <div class="muted">Fallback model</div>
+      <div class="muted">FB effort</div>
+
+      <div>Chat (Small)</div>
+      <select id="r-chat-m"></select>
+      <select id="r-chat-e"></select>
+      <select id="f-chat-m"></select>
+      <select id="f-chat-e"></select>
+
+      <div>Worker (Std)</div>
+      <select id="r-worker-m"></select>
+      <select id="r-worker-e"></select>
+      <select id="f-worker-m"></select>
+      <select id="f-worker-e"></select>
+
+      <div>Background</div>
+      <select id="r-background-m"></select>
+      <select id="r-background-e"></select>
+      <select id="f-background-m"></select>
+      <select id="f-background-e"></select>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Activity
+      <span class="tabs">
+        <button id="t-req" class="active" onclick="showTab('req')">Requests</button>
+        <button id="t-ev" onclick="showTab('ev')">Events</button>
+      </span>
+    </h2>
+    <div class="scroll" id="pane-req">
+      <table>
+        <thead><tr><th>Time</th><th>Role</th><th>Model</th><th>Mode</th><th>Status</th><th>Dur</th><th>Tokens (in/cached/out)</th></tr></thead>
+        <tbody id="reqs"></tbody>
+      </table>
+    </div>
+    <div class="scroll" id="pane-ev" style="display:none">
+      <table>
+        <thead><tr><th>Time</th><th>Source</th><th>Kind</th><th>Message</th></tr></thead>
+        <tbody id="evs"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+const H = { 'Content-Type': 'application/json', 'X-ACP-Router': '1' };
+const EFFORTS = ['low','medium','high','xhigh','max','off'];
+let models = [], cfg = null, activeTab = 'req';
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.style.display = 'block';
+  clearTimeout(el._t); el._t = setTimeout(() => el.style.display = 'none', 2500);
+}
+function fmtTime(ts) {
+  if (!ts) return '-';
+  return new Date(ts * 1000).toLocaleTimeString([], { hour12: false });
+}
+function fmtNum(n) { return (n || 0).toLocaleString(); }
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function api(path, opts) {
+  const r = await fetch('/api/' + path, opts);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+
+function populateSelects() {
+  for (const role of ['chat','worker','background']) {
+    for (const [pfx, allowEmpty] of [['r-', false], ['f-', true]]) {
+      const ms = document.getElementById(pfx + role + '-m');
+      const es = document.getElementById(pfx + role + '-e');
+      const curM = pfx === 'r-' ? (cfg?.roles?.[role]?.model || '') : (cfg?.fallback?.[role]?.model || '');
+      const curE = pfx === 'r-' ? (cfg?.roles?.[role]?.effort || 'medium') : (cfg?.fallback?.[role]?.effort || 'medium');
+      ms.innerHTML = allowEmpty ? '<option value="">(none)</option>' : '';
+      const ids = new Set();
+      for (const m of models) {
+        ids.add(m.id);
+        const opt = document.createElement('option');
+        opt.value = m.id; opt.textContent = `${m.id} — ${m.name}`;
+        ms.appendChild(opt);
+      }
+      if (curM && !ids.has(curM)) {
+        const opt = document.createElement('option');
+        opt.value = curM; opt.textContent = curM;
+        ms.appendChild(opt);
+      }
+      ms.value = curM;
+      es.innerHTML = EFFORTS.map(e => `<option value="${e}">${e}</option>`).join('');
+      es.value = EFFORTS.includes(curE) ? curE : 'medium';
+    }
+  }
+  document.getElementById('role_routing').checked = !!cfg?.role_routing;
+  document.getElementById('stream_chat').checked = !!cfg?.stream_chat;
+}
+
+async function saveRoles() {
+  const roles = {}, fallback = {};
+  for (const role of ['chat','worker','background']) {
+    roles[role] = { model: document.getElementById(`r-${role}-m`).value, effort: document.getElementById(`r-${role}-e`).value };
+    const fm = document.getElementById(`f-${role}-m`).value;
+    if (fm) fallback[role] = { model: fm, effort: document.getElementById(`f-${role}-e`).value };
+  }
+  try {
+    await api('config', { method: 'POST', headers: H, body: JSON.stringify({
+      role_routing: document.getElementById('role_routing').checked,
+      stream_chat: document.getElementById('stream_chat').checked,
+      roles, fallback
+    })});
+    toast('Settings saved');
+    refresh();
+  } catch (e) { toast('Error: ' + e.message); }
+}
+
+function showTab(t) {
+  activeTab = t;
+  document.getElementById('pane-req').style.display = t === 'req' ? '' : 'none';
+  document.getElementById('pane-ev').style.display = t === 'ev' ? '' : 'none';
+  document.getElementById('t-req').classList.toggle('active', t === 'req');
+  document.getElementById('t-ev').classList.toggle('active', t === 'ev');
+}
+
+function copyKey() {
+  navigator.clipboard.writeText(document.getElementById('apikey').value);
+  toast('API key copied');
+}
+async function rotateKey() {
+  if (!confirm('Rotate API key? Update it in rabbit OS3 afterwards.')) return;
+  const d = await api('key/rotate', { method: 'POST', headers: H, body: '{}' });
+  document.getElementById('apikey').value = d.api_key;
+  toast('API key rotated');
+}
+async function restartAgent() {
+  toast('Restarting rabbit-agent...');
+  const d = await api('agent/restart', { method: 'POST', headers: H, body: '{}' });
+  toast(d.message || (d.ok ? 'Restarted' : 'Failed'));
+  refresh();
+}
+async function prewarm() {
+  await api('prewarm', { method: 'POST', headers: H, body: '{}' });
+  toast('Prewarming configured daemons...');
+  setTimeout(refresh, 1500);
+}
+
+async function refresh(loadCfg = false) {
+  try {
+    const [st, us, reqs, evs, ms] = await Promise.all([
+      api('status'), api('usage?hours=24'), api('requests?limit=60'), api('events?limit=100'),
+      loadCfg ? api('models') : Promise.resolve(models)
+    ]);
+    if (loadCfg) {
+      models = ms;
+      cfg = await api('config');
+      document.getElementById('apikey').value = cfg.api_key || '';
+      populateSelects();
+    }
+    document.getElementById('ver').textContent = `v${st.version} · pid ${st.pid}`;
+    document.getElementById('running').textContent = `${st.running} running`;
+    document.getElementById('endpoint').textContent = st.endpoint;
+
+    const bEl = document.getElementById('backends');
+    bEl.innerHTML = '';
+    for (const key of ['agy','vibe','codex','claude']) {
+      const b = st.backends?.[key] || {};
+      const lim = st.limits_all?.[key];
+      const dot = !b.installed ? 'off' : b.limited ? 'err' : (b.daemon_alive === true ? 'ok' : b.daemon_alive === false ? 'warn' : 'ok');
+      const state = !b.installed ? 'missing' : b.limited ? 'rate-limited' : b.daemon_alive === true ? 'warm daemon' : b.daemon_alive === false ? 'idle (lazy)' : 'per-request CLI';
+      const limTxt = lim ? [lim.p_pct != null ? `5h ${Math.round(lim.p_pct)}%` : '', lim.s_pct != null ? `wk ${Math.round(lim.s_pct)}%` : ''].filter(Boolean).join(' · ') : '';
+      bEl.innerHTML += `<div class="card"><h2>${esc(b.display_name || key)}</h2>
+        <div class="val"><span class="dot ${dot}"></span>${esc(state)}</div>
+        <div class="muted" style="margin-top:4px">${esc(limTxt || (b.path ? b.path.split('/').pop() : ''))}</div></div>`;
+    }
+
+    const a = st.agent;
+    document.getElementById('agent').innerHTML = a
+      ? `<span class="dot ${a.running && a.status === 'connected' ? 'ok' : 'err'}"></span>${esc(a.status)} · pid ${a.pid} · v${esc(a.version)}`
+      : '<span class="dot off"></span>not installed';
+    const fs = st.watchdog?.findings || [];
+    document.getElementById('wd').textContent = fs.length ? fs.map(f => f.msg).join(' | ') : 'Watchdog OK';
+
+    const t = us.total || {};
+    const cachePct = t.i ? Math.round((t.c || 0) * 100 / t.i) : 0;
+    document.getElementById('usage').textContent = `${fmtNum(t.n)} req · ${fmtNum(t.i)} in (${cachePct}% cached) · ${fmtNum(t.o)} out`;
+    document.getElementById('usage-detail').textContent = (us.by_backend || []).map(x => `${x.backend}: ${x.n}`).join(' · ');
+
+    document.getElementById('reqs').innerHTML = reqs.map(r => {
+      const dur = r.done_ts ? (r.done_ts - r.ts).toFixed(1) + 's' : '...';
+      const cls = r.status === 'ok' ? 'ok' : (r.status === 'limit' || r.status === 'gone' ? 'warn' : 'err');
+      return `<tr><td class="mono">${fmtTime(r.ts)}</td><td>${esc(r.role)}</td><td class="mono">${esc(r.model)}</td>
+        <td class="mono">${esc(r.mode || '-')}</td><td><span class="badge ${cls}" title="${esc(r.error || '')}">${esc(r.status)}</span></td>
+        <td class="mono">${dur}</td><td class="mono">${fmtNum(r.in_tok)} / ${fmtNum(r.cached_tok)} / ${fmtNum(r.out_tok)}</td></tr>`;
+    }).join('');
+
+    document.getElementById('evs').innerHTML = evs.map(e => {
+      const cls = e.level === 'error' ? 'err' : e.level === 'warn' ? 'warn' : '';
+      return `<tr><td class="mono">${fmtTime(e.ts)}</td><td class="mono">${esc(e.source)}</td>
+        <td><span class="badge ${cls}">${esc(e.kind)}</span></td><td>${esc(e.msg)}</td></tr>`;
+    }).join('');
+  } catch (e) { console.error(e); }
+}
+
+refresh(true);
+setInterval(() => refresh(false), 5000);
+</script>
+</body>
+</html>

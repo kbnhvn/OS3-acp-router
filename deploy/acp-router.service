@@ -1,0 +1,16 @@
+[Unit]
+Description=ACP Router (LLM router for rabbit OS3)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/acp-router serve
+Restart=on-failure
+RestartSec=2
+LimitNOFILE=10240
+Environment="PATH=%h/.local/bin:%h/.cargo/bin:%h/.bun/bin:%h/.npm-global/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="RUST_LOG=info,acp_stderr=warn,codex_stderr=warn"
+
+[Install]
+WantedBy=default.target
